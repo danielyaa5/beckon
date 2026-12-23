@@ -1,4 +1,5 @@
 import Foundation
+import os
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -58,6 +59,8 @@ public actor FindMyRing {
 
     private var findmeBase: String?
     private var queryParams: [URLQueryItem] = []
+    private var loggedStatusCodes: Set<String> = []
+    private static let log = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "availability")
 
     public init(appleID: String) {
         self.appleID = appleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -127,6 +130,7 @@ public actor FindMyRing {
         guard let content = json["content"] as? [[String: Any]], !content.isEmpty else {
             throw RingError(.server, "Needs refresh. Apple didn't return device status.")
         }
+        logNewStatusCodes(content.map { $0["deviceStatus"] as? String ?? "none" })
         var states: [String: DeviceAvailability] = [:]
         for item in content {
             guard let id = item["id"] as? String, !id.isEmpty else { continue }
@@ -134,6 +138,16 @@ public actor FindMyRing {
         }
         guard !states.isEmpty else { throw RingError(.server, "Needs refresh.") }
         return AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true)
+    }
+
+    /// Logs Apple's raw codes with counts, only when one shows up for the first
+    /// time in this session. No names or device IDs.
+    private func logNewStatusCodes(_ codes: [String]) {
+        guard !loggedStatusCodes.isSuperset(of: codes) else { return }
+        loggedStatusCodes.formUnion(codes)
+        let counts = Dictionary(codes.map { ($0, 1) }, uniquingKeysWith: +)
+            .sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+        Self.log.notice("Apple status codes: \(counts, privacy: .public)")
     }
 
     static func location(_ l: [String: Any]?) -> FoundDevice.Location? {

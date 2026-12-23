@@ -3,10 +3,16 @@ import XCTest
 
 final class AvailabilityTests: XCTestCase {
     func testMissingAndUnexpectedStatusesNeverDisableAsOffline() {
-        for value in [nil, "", "201", "404", "unknown"] as [String?] {
+        for value in [nil, "", "204", "404", "unknown"] as [String?] {
             XCTAssertEqual(DeviceAvailability(status: value), .unknown)
         }
         XCTAssertEqual(DeviceAvailability(status: "200"), .online)
+        XCTAssertEqual(DeviceAvailability(status: "203"), .offline)
+    }
+
+    /// An unreachable device alternates between these two from check to check.
+    func testBothOfApplesUnreachableStatusesAreOffline() {
+        XCTAssertEqual(DeviceAvailability(status: "201"), .offline)
         XCTAssertEqual(DeviceAvailability(status: "203"), .offline)
     }
 
@@ -35,6 +41,39 @@ final class AvailabilityTests: XCTestCase {
         XCTAssertEqual(policy.completed(ok: false), 300)
         XCTAssertEqual(policy.completed(ok: true), 1)
         XCTAssertEqual(policy.completed(ok: false), 15)
+    }
+
+    /// Signing in after the app sat signed out must not wait out the backoff.
+    @MainActor
+    func testWakeEndsALongPollWait() async {
+        let pause = AvailabilityPollPause()
+        let started = ContinuousClock.now
+        let waiting = Task { await pause.wait(300) }
+        try? await Task.sleep(for: .milliseconds(50))
+        pause.wake()
+        let woken = await waiting.value
+        XCTAssertTrue(woken)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(10))
+    }
+
+    @MainActor
+    func testWakeDuringACheckSkipsOnlyTheNextWait() async {
+        let pause = AvailabilityPollPause()
+        pause.wake()
+        let first = await pause.wait(300)
+        let second = await pause.wait(0.01)
+        XCTAssertTrue(first)
+        XCTAssertFalse(second)
+    }
+
+    @MainActor
+    func testCancellingTheMonitorEndsItsWaitWithoutAWake() async {
+        let pause = AvailabilityPollPause()
+        let waiting = Task { await pause.wait(300) }
+        try? await Task.sleep(for: .milliseconds(50))
+        waiting.cancel()
+        let woken = await waiting.value
+        XCTAssertFalse(woken)
     }
 
     func testExplicitSoundRejectionWithSuccessfulHTTPIsNotSuccess() {

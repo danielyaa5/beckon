@@ -4,10 +4,12 @@ import Foundation
 public enum DeviceAvailability: String, Codable, Sendable {
     case online, offline, unknown
 
+    /// Apple moves an unreachable device back and forth between 201 (offline)
+    /// and 203 (pending, no answer yet), so both read as offline.
     public init(status: String?) {
         switch status {
         case "200": self = .online
-        case "203": self = .offline
+        case "201", "203": self = .offline
         default: self = .unknown
         }
     }
@@ -51,6 +53,33 @@ public struct AvailabilityPollPolicy: Sendable {
     public mutating func completed(ok: Bool) -> TimeInterval {
         failures = ok ? 0 : min(failures + 1, 6)
         return ok ? 1 : min(300, 15 * pow(2, Double(failures - 1)))
+    }
+}
+
+/// The wait between polls. Errors stretch it to five minutes, so a new sign-in
+/// or a good answer ends it early instead of leaving "Needs refresh" on screen.
+@MainActor
+public final class AvailabilityPollPause {
+    private var sleep: Task<Void, Never>?
+    private var woken = false
+    public init() {}
+
+    /// Returns true when `wake()` ended the wait, not the clock.
+    public func wait(_ seconds: TimeInterval) async -> Bool {
+        if !woken {
+            let sleep = Task { do { try await Task.sleep(for: .seconds(seconds)) } catch {} }
+            self.sleep = sleep
+            await withTaskCancellationHandler { await sleep.value } onCancel: { sleep.cancel() }
+            self.sleep = nil
+        }
+        defer { woken = false }
+        return woken
+    }
+
+    /// Also counts when no wait is running: the next one then ends at once.
+    public func wake() {
+        woken = true
+        sleep?.cancel()
     }
 }
 

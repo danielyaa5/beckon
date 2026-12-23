@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
     @Published var status = ""
     private(set) var availability = AvailabilitySnapshot()
     private var monitorTask: Task<Void, Never>?
+    private var pollPause: AvailabilityPollPause?
     private var freshnessTask: Task<Void, Never>?
     private var statusChecking = false
     private var widgetReloadPolicy = AvailabilityWidgetReloadPolicy()
@@ -146,20 +147,38 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+        let pause = AvailabilityPollPause()
+        pollPause = pause
         monitorTask = Task { [weak self] in
             var policy = AvailabilityPollPolicy()
             while !Task.isCancelled {
                 guard let self else { return }
                 let started = Date()
-                let ok = await self.refreshAvailability()
+                let ok = await self.checkAvailability()
                 let delay = policy.completed(ok: ok)
-                do { try await Task.sleep(for: .seconds(max(0.1, delay - Date().timeIntervalSince(started)))) } catch { return }
+                if await pause.wait(max(0.1, delay - Date().timeIntervalSince(started))) {
+                    policy = AvailabilityPollPolicy()
+                }
             }
         }
     }
 
+    /// Checks again right away after Apple accepted a sign-in or a request.
+    /// The monitor may be minutes into the wait that earlier failures, or
+    /// having been signed out, built up.
+    private func resumeMonitoring() {
+        if monitorTask == nil { startMonitoring() } else { pollPause?.wake() }
+    }
+
+    /// A check someone asked for: Refresh status, or just before a ring.
     @discardableResult
     func refreshAvailability() async -> Bool {
+        let ok = await checkAvailability()
+        if ok { resumeMonitoring() }
+        return ok
+    }
+
+    private func checkAvailability() async -> Bool {
         if statusChecking {
             while statusChecking && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
@@ -264,7 +283,7 @@ final class AppModel: ObservableObject {
             refreshError = nil
             status = devices.isEmpty ? "No ringable devices found." : ""
             FindMyRingShortcuts.updateAppShortcutParameters()
-            startMonitoring()
+            resumeMonitoring()
             return true
         } catch let error as RingError {
             status = error.message
@@ -330,6 +349,7 @@ final class AppModel: ObservableObject {
             else if status.hasPrefix("Sign") || status.hasPrefix("Couldn't load") { status = "" }
             refreshError = nil
             FindMyRingShortcuts.updateAppShortcutParameters()
+            resumeMonitoring()
         } catch let error as RingError {
             showRefreshError(error.message)
             if error.kind == .badCredentials || error.kind == .accountLocked { rejectSavedPassword(error) }
