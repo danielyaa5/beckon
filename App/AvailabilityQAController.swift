@@ -15,6 +15,11 @@ enum AvailabilityQAController {
                 Button("Online") { AvailabilityQA.set(.online) }
                 Button("Offline") { AvailabilityQA.set(.offline) }
                 Button("Needs refresh") { AvailabilityQA.set(.unknown) }
+                Menu("This Mac") {
+                    ForEach(AvailabilityQA.ThisMacCase.allCases, id: \.self) { state in
+                        Button(state.rawValue) { AvailabilityQA.thisMac = state }
+                    }
+                }
             }
             Text("No Apple connection or real sound requests.").font(.caption)
             Button("Open device window") { MainWindowController.shared.show() }

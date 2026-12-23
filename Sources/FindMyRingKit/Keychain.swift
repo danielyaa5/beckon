@@ -39,6 +39,12 @@ public enum KeychainStore {
         return string(matching: query, what: "read the password")
     }
 
+    /// True only when the Keychain answers that there is no such password, not
+    /// when it can't be read right now.
+    public static func isMissing(account: String, accessGroup: String? = nil) -> Bool {
+        SecItemCopyMatching(baseQuery(account: account, accessGroup: accessGroup) as CFDictionary, nil) == errSecItemNotFound
+    }
+
     public static func delete(account: String, accessGroup: String? = nil) {
         SecItemDelete(baseQuery(account: account, accessGroup: accessGroup) as CFDictionary)
     }

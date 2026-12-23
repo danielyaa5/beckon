@@ -47,20 +47,26 @@ actor FindMyService {
     }
 
     func availability(appleID: String, password: String) async throws -> AvailabilitySnapshot {
+        try await status(appleID: appleID, password: password, known: []).snapshot
+    }
+
+    /// `known`: the saved list's device IDs, to spot a reply that is cut short.
+    func status(appleID: String, password: String, known: Set<String>) async throws -> StatusReply {
         #if BECKON_QA
-        return AvailabilityQA.snapshot()
+        return try AvailabilityQA.reply()
         #else
         let client = try await signedIn(appleID: appleID, password: password, fresh: false)
-        let snapshot: AvailabilitySnapshot
-        do { snapshot = try await client.availability() }
+        let mac = (model: ThisMac.model, name: ThisMac.name)
+        let reply: StatusReply
+        do { reply = try await client.status(macModel: mac.model, macName: mac.name, known: known) }
         catch let error as RingError where error.kind == .sessionExpired {
             let renewed = try await signedIn(appleID: appleID, password: password, fresh: true)
-            snapshot = try await renewed.availability()
+            reply = try await renewed.status(macModel: mac.model, macName: mac.name, known: known)
         }
         // Reuse an actively working session rather than password-signing-in
         // every ten minutes just because background monitoring is enabled.
         signedInAt = .now
-        return snapshot
+        return reply
         #endif
     }
 

@@ -289,11 +289,22 @@ enum SharedStore {
 
     static func password(appleID: String) -> String? {
         #if BECKON_QA
-        return "qa-only"
+        return AvailabilityQA.thisMac == .signedOut ? nil : "qa-only"
         #else
         guard !appleID.isEmpty else { return nil }
         if demo != nil { return "demo" }
         return KeychainStore.read(account: appleID, accessGroup: keychainGroup)
+        #endif
+    }
+
+    /// No saved password, for certain: a Keychain that can't be read right now
+    /// doesn't count.
+    static func isSignedOut(appleID: String) -> Bool {
+        #if BECKON_QA
+        return password(appleID: appleID) == nil
+        #else
+        if demo != nil { return false }
+        return appleID.isEmpty || KeychainStore.isMissing(account: appleID, accessGroup: keychainGroup)
         #endif
     }
 

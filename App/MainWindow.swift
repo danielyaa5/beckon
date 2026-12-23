@@ -138,6 +138,7 @@ private struct DevicesPane: View {
                 .help("Fetches your device names again, after you add or rename a device. Signs in to Apple once.")
                 .disabled(model.refreshing)
             }
+            if let problem = model.thisMacWarning { ThisMacWarning(problem: problem) }
             if targets.isEmpty {
                 EmptyNote(text: section == .favorites
                           ? "Star devices to pin them to the top of the menu and to the widgets."
@@ -434,6 +435,9 @@ private struct SettingsPane: View {
                     Button(model.refreshing ? "Loading…" : "Reload list") { Task { await model.refresh() } }
                         .disabled(model.refreshing)
                 }
+                Toggle("Warn when this Mac can’t be rung", isOn: Binding(
+                    get: { !model.thisMacWarningDismissed },
+                    set: { model.setThisMacWarning(dismissed: !$0) }))
             }
 
             Section("Links") {

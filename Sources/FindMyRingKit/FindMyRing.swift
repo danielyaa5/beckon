@@ -60,6 +60,7 @@ public actor FindMyRing {
     private var findmeBase: String?
     private var queryParams: [URLQueryItem] = []
     private var loggedStatusCodes: Set<String> = []
+    private var loggedListing: ThisMacListing?
     private static let log = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "availability")
 
     public init(appleID: String) {
@@ -123,6 +124,11 @@ public actor FindMyRing {
     /// Refresh availability without requesting a location update. Discard all
     /// battery/location fields Apple may include in its response.
     public func availability() async throws -> AvailabilitySnapshot {
+        try await status(macModel: "", macName: "", known: []).snapshot
+    }
+
+    /// Availability, plus whether the reply lists the Mac Beckon runs on.
+    public func status(macModel: String, macName: String, known: Set<String>) async throws -> StatusReply {
         let json = try await fmipPOST("refreshClient", body: [
             "clientContext": ["fmly": false, "shouldLocate": false,
                               "selectedDevice": "all", "deviceListVersion": 1],
@@ -137,7 +143,17 @@ public actor FindMyRing {
             states[id] = DeviceAvailability(status: item["deviceStatus"] as? String)
         }
         guard !states.isEmpty else { throw RingError(.server, "Needs refresh.") }
-        return AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true)
+        let listing = ThisMacListing(devices: content, model: macModel, name: macName, known: known)
+        logListing(listing, content)
+        return StatusReply(snapshot: AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true), thisMac: listing)
+    }
+
+    /// The answer and counts only, and only when the answer changes.
+    private func logListing(_ listing: ThisMacListing, _ content: [[String: Any]]) {
+        guard listing != loggedListing else { return }
+        loggedListing = listing
+        let withoutModel = content.count { ($0["rawDeviceModel"] as? String ?? "").isEmpty }
+        Self.log.notice("This Mac in Apple's list: \(String(describing: listing), privacy: .public) (\(content.count, privacy: .public) devices, \(withoutModel, privacy: .public) without a model)")
     }
 
     /// Logs Apple's raw codes with counts, only when one shows up for the first

@@ -25,6 +25,9 @@ struct MenuPopover: View {
             } else {
                 searchField
                 if query.isEmpty {
+                    if let problem = model.thisMacWarning {
+                        ThisMacWarning(problem: problem) { openWindow(.all) }
+                    }
                     favoritesSection
                     otherDevicesSection
                     emptyDevicesSection
@@ -513,6 +516,9 @@ struct SignInForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if model.signedOut, !model.config.devices.isEmpty {
+                SignedOutNote().padding(.bottom, large ? 8 : 2)
+            }
             if large {
                 Label("Apple Account", systemImage: "person.crop.circle")
                     .font(.system(size: 12, weight: .medium))

@@ -46,6 +46,16 @@ public struct AvailabilitySnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// One answer from Apple.
+public struct StatusReply: Sendable {
+    public var snapshot: AvailabilitySnapshot
+    public var thisMac: ThisMacListing
+
+    public init(snapshot: AvailabilitySnapshot, thisMac: ThisMacListing) {
+        self.snapshot = snapshot; self.thisMac = thisMac
+    }
+}
+
 /// Polling targets one second without overlapping requests; errors reduce traffic.
 public struct AvailabilityPollPolicy: Sendable {
     public private(set) var failures = 0

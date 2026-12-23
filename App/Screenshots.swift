@@ -60,6 +60,21 @@ enum Screenshots {
             }
         }
 
+        // This Mac missing from Find My, and Beckon signed out by itself.
+        for (problem, name) in [(ThisMacProblem.findMyOff, "off"), (.otherAccount, "other-account"), (.notListed, "not-listed")] {
+            model.preview(thisMac: problem)
+            model.section = .all
+            await shoot("window-this-mac-\(name)", style: .window(NSSize(width: 980, height: 640))) {
+                MainWindow().environmentObject(model)
+            }
+            await shoot("menu-this-mac-\(name)", style: .rounded) { MenuPopover().environmentObject(model) }
+        }
+        model.preview(signedOut: true)
+        await shoot("signin-signed-out", style: .window(NSSize(width: 1060, height: 720))) {
+            SignInScreen().environmentObject(model)
+        }
+        model.preview()
+
         // The menu bar popover and the palette, as you type.
         await shoot("menu", style: .rounded) { MenuPopover().environmentObject(model) }
         for query in ["", "a", "ai", "air"] {

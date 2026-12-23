@@ -24,7 +24,7 @@ struct FindMyRingApp: App {
         MenuBarExtra(isInserted: menuBarIconInserted) {
             MenuPopover().environmentObject(AppModel.shared)
         } label: {
-            Image(systemName: "iphone.radiowaves.left.and.right")
+            MenuBarLabel(model: AppModel.shared)
         }
         .menuBarExtraStyle(.window)
         .commands {

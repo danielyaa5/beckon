@@ -62,6 +62,18 @@ that the device played a sound. **Couldn't confirm** means it may have gone
 through; Beckon does not automatically retry that request. Open **Find My** to
 request a sound for an offline device when it reconnects.
 
+## When this Mac can't be rung (0.7.4)
+
+Beckon warns in its window and menu, with a dot on the menu bar icon, when Apple's
+list doesn't include the Mac it runs on: Find My Mac is off, or it looks like it's on
+under a different Apple Account. A Mac's Find My belongs to one account, so macOS
+wants that account's password before another one can use it. The warning goes away by
+itself once Apple lists the Mac. **Don't warn again** turns it off on that Mac only;
+Settings › Device list turns it back on. Being signed out marks the icon too.
+
+To tell, Beckon reads the Mac's Find My switch, model and name, and compares them with
+Apple's reply on the Mac itself. When it can't tell, it says nothing.
+
 ## Menu bar icon (after 0.7.1)
 
 The menu bar icon is on by default. Settings > Show Beckon in the menu bar

@@ -22,6 +22,12 @@ final class AppModel: ObservableObject {
     private(set) var availability = AvailabilitySnapshot()
     private var monitorTask: Task<Void, Never>?
     private var pollPause: AvailabilityPollPause?
+    /// No password is saved, so nothing can be checked or rung.
+    @Published private(set) var signedOut = false
+    /// Why this Mac can't be rung, even when its warning is dismissed.
+    @Published private(set) var thisMacProblem: ThisMacProblem?
+    @Published private(set) var thisMacWarningDismissed = ThisMac.dismissal.isOn
+    private var thisMacWatch = ThisMacWatch()
     private var freshnessTask: Task<Void, Never>?
     private var statusChecking = false
     private var widgetReloadPolicy = AvailabilityWidgetReloadPolicy()
@@ -185,14 +191,18 @@ final class AppModel: ObservableObject {
             }
             return !Task.isCancelled && availability.valid && availability.expires > .now
         }
-        guard SharedStore.demo == nil, hasCredentials else { return false }
+        guard SharedStore.demo == nil else { return false }
+        guard hasCredentials else { updateSignedOut(); return false }
+        if signedOut { updateSignedOut() }
         statusChecking = true
         let account = appleID
         defer { statusChecking = false }
         do {
             guard let password = SharedStore.password(appleID: account) else { return false }
-            let fresh = try await service.availability(appleID: account, password: password)
+            let reply = try await service.status(appleID: account, password: password, known: Set(config.devices.map(\.id)))
+            let fresh = reply.snapshot
             guard !Task.isCancelled, account == appleID else { return false }
+            updateThisMac(reply)
             let changed = widgetReloadPolicy.shouldReload(previous: availability, current: fresh, now: .now)
             setAvailability(fresh)
             SharedStore.saveAvailability(fresh)
@@ -212,6 +222,50 @@ final class AppModel: ObservableObject {
             }
             return false
         }
+    }
+
+    // MARK: Problems to show
+
+    /// What the menu bar icon marks, if anything.
+    var problem: BeckonProblem? {
+        .current(signedOut: signedOut, thisMac: thisMacProblem, dismissed: thisMacWarningDismissed)
+    }
+
+    /// The warning about this Mac, unless it was dismissed here.
+    var thisMacWarning: ThisMacProblem? { thisMacWarningDismissed ? nil : thisMacProblem }
+
+    func setThisMacWarning(dismissed: Bool) {
+        thisMacWarningDismissed = dismissed
+        if SharedStore.demo == nil { ThisMac.dismissal.isOn = dismissed }
+    }
+
+    private func updateSignedOut() {
+        let now = SharedStore.isSignedOut(appleID: appleID)
+        if signedOut != now { signedOut = now }
+        // Another account may list this Mac: start over after the next sign-in.
+        if now { setThisMacProblem(nil); thisMacWatch = ThisMacWatch() }
+    }
+
+    private func updateThisMac(_ reply: StatusReply) {
+        guard !ThisMac.isVirtual else { return }
+        thisMacWatch.update(reply.thisMac, deviceIDs: Set(reply.snapshot.devices.keys), findMy: ThisMac.findMySwitch)
+        setThisMacProblem(thisMacWatch.problem)
+        // Fixed, so a later problem is news again.
+        if reply.thisMac == .listed, thisMacWarningDismissed { setThisMacWarning(dismissed: false) }
+    }
+
+    private func setThisMacProblem(_ next: ThisMacProblem?) {
+        guard thisMacProblem != next else { return }
+        thisMacProblem = next
+        Self.log.notice("This Mac's Find My problem: \(next.map { String(describing: $0) } ?? "none", privacy: .public)")
+    }
+
+    /// Screenshots only: made-up problems, never saved.
+    func preview(signedOut: Bool = false, thisMac: ThisMacProblem? = nil) {
+        guard SharedStore.demo != nil else { return }
+        self.signedOut = signedOut
+        thisMacProblem = thisMac
+        thisMacWarningDismissed = false
     }
 
     // MARK: Changing
@@ -281,6 +335,8 @@ final class AppModel: ObservableObject {
             // Opening the signed-in view must not immediately fetch it again.
             triedFirstLoad = true
             refreshError = nil
+            thisMacWatch = ThisMacWatch()
+            updateSignedOut()
             status = devices.isEmpty ? "No ringable devices found." : ""
             FindMyRingShortcuts.updateAppShortcutParameters()
             resumeMonitoring()
@@ -300,6 +356,7 @@ final class AppModel: ObservableObject {
     /// let the menu ask for it again. Devices and favorites stay.
     private func rejectSavedPassword(_ error: RingError) {
         SharedStore.forgetPassword(appleID: appleID)
+        updateSignedOut()
         Task { await service.forget() }
         WidgetCenter.shared.reloadAllTimelines()
         status = error.kind == .accountLocked
@@ -315,6 +372,7 @@ final class AppModel: ObservableObject {
         SharedStore.clear(appleID: appleID)
         Task { await service.forget() }
         config = SharedStore.load()
+        updateSignedOut()
         WidgetCenter.shared.reloadAllTimelines()
         status = "Signed out."
     }

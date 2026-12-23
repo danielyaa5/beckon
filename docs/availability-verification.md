@@ -24,6 +24,14 @@ Ring when online. The QA shared container records `qa-ring-receipt.txt` and a
 history event whose source must be `Widget`. A Window receipt does not verify a
 widget click. Preserve the user's existing widgets and remove test widgets after.
 
+The simulator's **This Mac** menu (or `qa-this-mac.txt` in the QA shared
+container: `listed`, `off`, `other`, `unknown`, `failed`, `signed-out`) covers the
+warning that this Mac can't be rung. It needs five matching replies, so allow a few
+seconds. Check the window, the popover and the menu bar dot, that `listed` clears
+them, that `failed` changes nothing, and that **Don't warn again** survives a
+relaunch. The window must keep its size: a warning that is too tall pushes the page
+out of view.
+
 Also inspect the small/medium widget sizes and dimmed desktop appearance. Use a
 future timeline entry to expire availability; don't rewrite a reading's timestamp
 when reloading it. App polling frequency is distinct from visible redraw timing.
