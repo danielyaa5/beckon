@@ -7,7 +7,7 @@ import FindMyRingKit
 enum AvailabilityQAController {
     static var window: NSWindow?
     static func show() {
-        let w = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 420, height: 190), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 520, height: 190), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Beckon QA · fictional devices only"
         w.contentView = NSHostingView(rootView: VStack(spacing: 16) {
             Text("Test iPhone availability").font(.headline)
@@ -18,6 +18,11 @@ enum AvailabilityQAController {
                 Menu("This Mac") {
                     ForEach(AvailabilityQA.ThisMacCase.allCases, id: \.self) { state in
                         Button(state.rawValue) { AvailabilityQA.thisMac = state }
+                    }
+                }
+                Menu("New device") {
+                    ForEach(AvailabilityQA.NewDeviceCase.allCases, id: \.self) { state in
+                        Button(state.rawValue) { AvailabilityQA.newDevice = state }
                     }
                 }
             }

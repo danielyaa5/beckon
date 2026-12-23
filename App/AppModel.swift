@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var thisMacProblem: ThisMacProblem?
     @Published private(set) var thisMacWarningDismissed = ThisMac.dismissal.isOn
     private var thisMacWatch = ThisMacWatch()
+    private var newDeviceWatch = NewDeviceWatch()
     private var freshnessTask: Task<Void, Never>?
     private var statusChecking = false
     private var widgetReloadPolicy = AvailabilityWidgetReloadPolicy()
@@ -199,7 +200,8 @@ final class AppModel: ObservableObject {
         defer { statusChecking = false }
         do {
             guard let password = SharedStore.password(appleID: account) else { return false }
-            let reply = try await service.status(appleID: account, password: password, known: Set(config.devices.map(\.id)))
+            let saved = Set(config.devices.map(\.id))
+            let reply = try await service.status(appleID: account, password: password, known: saved)
             let fresh = reply.snapshot
             guard !Task.isCancelled, account == appleID else { return false }
             updateThisMac(reply)
@@ -210,6 +212,8 @@ final class AppModel: ObservableObject {
             if changed {
                 WidgetCenter.shared.reloadAllTimelines()
             }
+            // Unless the list was reloaded while Apple answered: this reply is older.
+            if saved == Set(config.devices.map(\.id)) { addNewDevices(reply, saved: saved) }
             return true
         } catch {
             guard account == appleID else { return false }
@@ -222,6 +226,17 @@ final class AppModel: ObservableObject {
             }
             return false
         }
+    }
+
+    /// Adds devices that joined the account since the list was loaded.
+    private func addNewDevices(_ reply: StatusReply, saved: Set<String>) {
+        // The first list comes from a full load, not from a status check.
+        guard config.lastRefresh != nil else { return }
+        let new = Self.cachedDevices(newDeviceWatch.update(reply, saved: saved))
+        guard !new.isEmpty else { return }
+        commit { $0.add(new) }
+        Self.log.notice("Added \(new.count, privacy: .public) new devices; \(self.config.devices.count, privacy: .public) saved")
+        FindMyRingShortcuts.updateAppShortcutParameters()
     }
 
     // MARK: Problems to show

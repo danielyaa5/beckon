@@ -50,9 +50,11 @@ public struct AvailabilitySnapshot: Codable, Equatable, Sendable {
 public struct StatusReply: Sendable {
     public var snapshot: AvailabilitySnapshot
     public var thisMac: ThisMacListing
+    /// Every device in the reply, without battery or location.
+    public var devices: [FoundDevice]
 
-    public init(snapshot: AvailabilitySnapshot, thisMac: ThisMacListing) {
-        self.snapshot = snapshot; self.thisMac = thisMac
+    public init(snapshot: AvailabilitySnapshot, thisMac: ThisMacListing, devices: [FoundDevice] = []) {
+        self.snapshot = snapshot; self.thisMac = thisMac; self.devices = devices
     }
 }
 

@@ -82,6 +82,13 @@ enum SharedStore {
             hotkeyText = try c.decodeIfPresent(String.self, forKey: .hotkeyText)
         }
 
+        /// Adds devices after the saved ones and changes nothing else. One
+        /// that was starred or hidden before still is.
+        mutating func add(_ new: [CachedDevice]) {
+            let saved = Set(devices.map(\.id))
+            devices += new.filter { !saved.contains($0.id) }
+        }
+
         /// Starred devices, in list order.
         var favorites: [RingTarget] {
             let favs = Set(favoriteIDs), hidden = Set(hiddenIDs)

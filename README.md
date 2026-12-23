@@ -57,6 +57,11 @@ by macOS; one-second polling does not guarantee one-second widget redraws.
 Every Ring action checks availability again before sending. If the app is closed,
 the widget can still refresh and send requests independently.
 
+A device that joins your Apple Account shows up by itself (0.7.5): the same status
+check finds it, and Beckon adds it after the devices you have if it can play a
+sound. Favorites, hidden devices and their order stay as they are. Beckon never
+removes or renames devices by itself; **Reload list** does that.
+
 **Request sent** means the request completed without a detected rejection, not
 that the device played a sound. **Couldn't confirm** means it may have gone
 through; Beckon does not automatically retry that request. Open **Find My** to

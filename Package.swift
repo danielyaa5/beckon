@@ -34,5 +34,11 @@ let package = Package(
             name: "FindMyRingKitTests",
             dependencies: ["FindMyRingKit"]
         ),
+        // Holds links to the files in Shared that it tests, since the app and
+        // widget compile that folder in rather than importing it.
+        .testTarget(
+            name: "SharedTests",
+            dependencies: ["FindMyRingKit"]
+        ),
     ]
 )

@@ -32,6 +32,12 @@ them, that `failed` changes nothing, and that **Don't warn again** survives a
 relaunch. The window must keep its size: a warning that is too tall pushes the page
 out of view.
 
+The **New device** menu (`qa-new-device.txt`: `none`, `ringable`, `silent`,
+`hidden`, `cut-short`) covers devices that join the account. `ringable` must appear
+within a second, last in the list, with the stars unchanged. `silent` must not
+appear. `hidden` must appear only under Hidden. `cut-short` leaves out a saved
+device, so the new one takes five replies and the saved one stays.
+
 Also inspect the small/medium widget sizes and dimmed desktop appearance. Use a
 future timeline entry to expire availability; don't rewrite a reading's timestamp
 when reloading it. App polling frequency is distinct from visible redraw timing.

@@ -101,24 +101,26 @@ public actor FindMyRing {
         guard let content = json["content"] as? [[String: Any]] else {
             throw RingError(.server, "Apple's device list couldn't be read. Try again later.")
         }
-        return content.map { d in
-            let features = d["features"] as? [String: Any] ?? [:]
-            let status = d["batteryStatus"] as? String
-            let level = (d["batteryLevel"] as? NSNumber)?.doubleValue
-            return FoundDevice(
-                id: (d["id"] as? String) ?? "",
-                name: (d["name"] as? String) ?? "",
-                model: (d["deviceDisplayName"] as? String) ?? "",
-                deviceClass: (d["deviceClass"] as? String) ?? "",
-                isOnline: (d["deviceStatus"] as? String) == "200",
-                canRing: (features["SND"] as? Bool) ?? false,
-                // Apple sends 0 with "Unknown" when it has no reading.
-                batteryLevel: level.flatMap { $0 > 0 || (status != nil && status != "Unknown") ? min($0, 1) : nil },
-                batteryStatus: status,
-                location: Self.location(d["location"] as? [String: Any]),
-                availability: DeviceAvailability(status: d["deviceStatus"] as? String)
-            )
-        }
+        return content.map { Self.device($0, batteryAndLocation: true) }
+    }
+
+    static func device(_ d: [String: Any], batteryAndLocation: Bool) -> FoundDevice {
+        let features = d["features"] as? [String: Any] ?? [:]
+        let status = batteryAndLocation ? d["batteryStatus"] as? String : nil
+        let level = batteryAndLocation ? (d["batteryLevel"] as? NSNumber)?.doubleValue : nil
+        return FoundDevice(
+            id: (d["id"] as? String) ?? "",
+            name: (d["name"] as? String) ?? "",
+            model: (d["deviceDisplayName"] as? String) ?? "",
+            deviceClass: (d["deviceClass"] as? String) ?? "",
+            isOnline: (d["deviceStatus"] as? String) == "200",
+            canRing: (features["SND"] as? Bool) ?? false,
+            // Apple sends 0 with "Unknown" when it has no reading.
+            batteryLevel: level.flatMap { $0 > 0 || (status != nil && status != "Unknown") ? min($0, 1) : nil },
+            batteryStatus: status,
+            location: batteryAndLocation ? location(d["location"] as? [String: Any]) : nil,
+            availability: DeviceAvailability(status: d["deviceStatus"] as? String)
+        )
     }
 
     /// Refresh availability without requesting a location update. Discard all
@@ -137,15 +139,12 @@ public actor FindMyRing {
             throw RingError(.server, "Needs refresh. Apple didn't return device status.")
         }
         logNewStatusCodes(content.map { $0["deviceStatus"] as? String ?? "none" })
-        var states: [String: DeviceAvailability] = [:]
-        for item in content {
-            guard let id = item["id"] as? String, !id.isEmpty else { continue }
-            states[id] = DeviceAvailability(status: item["deviceStatus"] as? String)
-        }
+        let devices = content.map { Self.device($0, batteryAndLocation: false) }.filter { !$0.id.isEmpty }
+        let states = Dictionary(devices.map { ($0.id, $0.availability) }, uniquingKeysWith: { $1 })
         guard !states.isEmpty else { throw RingError(.server, "Needs refresh.") }
         let listing = ThisMacListing(devices: content, model: macModel, name: macName, known: known)
         logListing(listing, content)
-        return StatusReply(snapshot: AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true), thisMac: listing)
+        return StatusReply(snapshot: AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true), thisMac: listing, devices: devices)
     }
 
     /// The answer and counts only, and only when the answer changes.
@@ -153,7 +152,8 @@ public actor FindMyRing {
         guard listing != loggedListing else { return }
         loggedListing = listing
         let withoutModel = content.count { ($0["rawDeviceModel"] as? String ?? "").isEmpty }
-        Self.log.notice("This Mac in Apple's list: \(String(describing: listing), privacy: .public) (\(content.count, privacy: .public) devices, \(withoutModel, privacy: .public) without a model)")
+        let withoutDetails = content.count { ($0["name"] as? String ?? "").isEmpty || $0["features"] as? [String: Any] == nil }
+        Self.log.notice("This Mac in Apple's list: \(String(describing: listing), privacy: .public) (\(content.count, privacy: .public) devices, \(withoutModel, privacy: .public) without a model, \(withoutDetails, privacy: .public) without a name or features)")
     }
 
     /// Logs Apple's raw codes with counts, only when one shows up for the first

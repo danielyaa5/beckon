@@ -17,10 +17,7 @@ actor FindMyService {
 
     func devices(appleID: String, password: String) async throws -> [FoundDevice] {
         #if BECKON_QA
-        return AvailabilityQA.configuration.devices.map {
-            FoundDevice(id: $0.id, name: $0.name, model: $0.model, deviceClass: $0.deviceClass ?? "",
-                        isOnline: $0.online == true, canRing: true)
-        }
+        return AvailabilityQA.devices
         #else
         let usedCachedSession = client != nil && clientAppleID == appleID
             && Date().timeIntervalSince(signedInAt) < Self.reuseFor
