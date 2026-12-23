@@ -62,10 +62,19 @@ public actor FindMyRing {
     private var loggedStatusCodes: Set<String> = []
     private var loggedListing: ThisMacListing?
     private static let log = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "availability")
+    private static let signInLog = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "sign-in")
+    /// Apple's code when it won't start a sign-in, before any password is sent.
+    private static let startRefusedCode = "-900007"
+    /// Whether Apple still refused to start the last sign-in in the end.
+    public private(set) var startRefused = false
 
     public init(appleID: String) {
+        self.init(appleID: appleID, configuration: .ephemeral)
+    }
+
+    /// Tests pass a configuration that answers in Apple's place.
+    init(appleID: String, configuration cfg: URLSessionConfiguration) {
         self.appleID = appleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let cfg = URLSessionConfiguration.ephemeral
         cfg.httpCookieAcceptPolicy = .always
         cfg.httpShouldSetCookies = true
         cfg.timeoutIntervalForRequest = 30
@@ -75,10 +84,26 @@ public actor FindMyRing {
     // MARK: Public API
 
     /// Sign in with the password alone. Throws RingError on failure.
-    public func signIn(password: String) async throws {
+    ///
+    /// Apple sometimes refuses the first `signin/init` and accepts one sent
+    /// right after with a new key; icloud.com and icloudpd send it again too.
+    /// So this does, once. No password has been sent by then. `resendStart` is
+    /// false when that already failed, so a lasting refusal isn't sent twice
+    /// each time.
+    public func signIn(password: String, resendStart: Bool = true) async throws {
+        startRefused = false
         try await authorizeSignin()
-        let srp = SRPClient(username: appleID)
-        let challenge = try await signinInit(srp: srp)
+        var srp = SRPClient(username: appleID)
+        var answer = try await signinInit(srp: srp)
+        if answer == nil, resendStart {
+            srp = SRPClient(username: appleID)
+            answer = try await signinInit(srp: srp)
+            if answer != nil { Self.signInLog.notice("Apple accepted signin/init the second time") }
+        }
+        guard let challenge = answer else {
+            startRefused = true
+            throw RingError(.server, "Apple didn't start the sign-in. Try again in a few minutes.")
+        }
         try await signinComplete(srp: srp, password: password, challenge: challenge)
         try await accountLogin()
     }
@@ -217,17 +242,25 @@ public actor FindMyRing {
         let proto: SRPClient.PasswordProtocol
     }
 
-    private func signinInit(srp: SRPClient) async throws -> Challenge {
-        let (data, _) = try await send(
+    /// nil when Apple refuses to start, which a second try gets past.
+    private func signinInit(srp: SRPClient) async throws -> Challenge? {
+        let url = URL(string: Self.authEndpoint + "/signin/init")!
+        let (data, http) = try await send(
             method: "POST",
-            url: URL(string: Self.authEndpoint + "/signin/init")!,
+            url: url,
             headers: authHeaders(),
             body: json([
                 "a": srp.publicValueBase64,
                 "accountName": appleID,
                 "protocols": ["s2k", "s2k_fo"],
-            ])
+            ]),
+            allowErrorStatus: true
         )
+        if http.statusCode == 400, serviceErrorCodes(data).contains(Self.startRefusedCode) {
+            logRefusal(url, http, data)
+            return nil
+        }
+        try check(url, http, data)
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let saltB64 = obj["salt"] as? String, let salt = Data(base64Encoded: saltB64),
               let bB64 = obj["b"] as? String, let b = Data(base64Encoded: bB64),
@@ -270,6 +303,7 @@ public actor FindMyRing {
             allowErrorStatus: true
         )
         guard state["session_token"] == nil else { return }
+        logRefusal(comps.url!, http, data)
         // Only a real rejection may count as a wrong password: the app forgets
         // a password Apple rejects, so an outage or rate limit mustn't look
         // like one.
@@ -429,15 +463,34 @@ public actor FindMyRing {
         for (header, key) in Self.headerMap {
             if let v = http.value(forHTTPHeaderField: header) { state[key] = v }
         }
-        if !allowErrorStatus && [401, 403].contains(http.statusCode) {
+        if !allowErrorStatus { try check(url, http, data) }
+        return (data, http)
+    }
+
+    /// Throws unless Apple answered with success.
+    private func check(_ url: URL, _ http: HTTPURLResponse, _ data: Data) throws {
+        guard !(200...299).contains(http.statusCode) else { return }
+        logRefusal(url, http, data)
+        if [401, 403].contains(http.statusCode) {
             throw RingError(.sessionExpired, "Session expired. Sign in again.")
         }
-        if !allowErrorStatus && !(200...299).contains(http.statusCode) {
-            if isAccountLocked(data) {
-                throw RingError(.accountLocked, "Apple says this account is locked.")
-            }
-            throw RingError(.server, "Apple returned HTTP \(http.statusCode).")
+        if isAccountLocked(data) {
+            throw RingError(.accountLocked, "Apple says this account is locked.")
         }
-        return (data, http)
+        throw RingError(.server, "Apple returned HTTP \(http.statusCode).")
+    }
+
+    private func logRefusal(_ url: URL, _ http: HTTPURLResponse, _ data: Data) {
+        let summary = Self.refusalSummary(url, status: http.statusCode, codes: serviceErrorCodes(data), message: serviceErrorMessage(data))
+        Self.signInLog.error("\(summary, privacy: .public)")
+    }
+
+    /// The step, the status and Apple's own reason: never the account, a
+    /// password, a key or a session value.
+    static func refusalSummary(_ url: URL, status: Int, codes: [String], message: String?) -> String {
+        let step = url.pathComponents.suffix(2).joined(separator: "/")
+        let codes = codes.isEmpty ? "none" : codes.map { String($0.prefix(20)) }.joined(separator: ", ")
+        let message = message.map { $0.contains("@") ? "(hidden)" : String($0.prefix(200)) } ?? "none"
+        return "Apple refused \(step): HTTP \(status), code \(codes), message: \(message)"
     }
 }

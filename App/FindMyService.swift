@@ -14,6 +14,8 @@ actor FindMyService {
     private var clientAppleID = ""
     private var signedInAt = Date.distantPast
     private var signingIn: Task<FindMyRing, Error>?
+    /// Apple refused to start the last sign-in twice in a row.
+    private var startRefused = false
 
     func devices(appleID: String, password: String) async throws -> [FoundDevice] {
         #if BECKON_QA
@@ -80,7 +82,13 @@ actor FindMyService {
         if let signingIn { return try await signingIn.value }
         let task = Task { () throws -> FindMyRing in
             let c = FindMyRing(appleID: appleID)
-            try await c.signIn(password: password)
+            do {
+                try await c.signIn(password: password, resendStart: !startRefused)
+                startRefused = false
+            } catch {
+                if await c.startRefused { startRefused = true }
+                throw error
+            }
             return c
         }
         signingIn = task
