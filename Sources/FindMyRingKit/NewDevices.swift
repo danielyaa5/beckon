@@ -10,6 +10,8 @@ public struct NewDeviceWatch: Sendable {
 
     private var lastIDs: Set<String> = []
     private var streak = 0
+    /// Whether more replies are needed before a new device counts.
+    public private(set) var isUnsettled = false
 
     public init() {}
 
@@ -18,8 +20,10 @@ public struct NewDeviceWatch: Sendable {
         let ids = Set(reply.snapshot.devices.keys)
         streak = ids == lastIDs ? streak + 1 : 1
         lastIDs = ids
-        guard ids.isSuperset(of: saved) || streak >= Self.confirmations else { return [] }
         var seen = saved
-        return reply.devices.filter { $0.canRing && !$0.name.isEmpty && seen.insert($0.id).inserted }
+        let new = reply.devices.filter { $0.canRing && !$0.name.isEmpty && seen.insert($0.id).inserted }
+        let counts = ids.isSuperset(of: saved) || streak >= Self.confirmations
+        isUnsettled = !counts && !new.isEmpty
+        return counts ? new : []
     }
 }

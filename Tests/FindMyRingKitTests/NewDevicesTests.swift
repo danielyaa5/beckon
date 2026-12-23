@@ -65,8 +65,14 @@ final class NewDevicesTests: XCTestCase {
     func testTheSameReplyAgainAndAgainCounts() {
         var watch = NewDeviceWatch()
         let reply = reply([entry("a"), entry("new")])
-        for _ in 1..<NewDeviceWatch.confirmations { _ = watch.update(reply, saved: ["a", "left"]) }
+        for _ in 1..<NewDeviceWatch.confirmations {
+            _ = watch.update(reply, saved: ["a", "left"])
+            XCTAssertTrue(watch.isUnsettled)
+        }
         XCTAssertEqual(watch.update(reply, saved: ["a", "left"]).map(\.id), ["new"])
+        XCTAssertFalse(watch.isUnsettled)
+        _ = watch.update(reply, saved: ["a", "left", "new"])
+        XCTAssertFalse(watch.isUnsettled, "a device that left needs no extra checks")
     }
 
     func testThisMacsWarningClearsWhenThisMacIsTheNewDevice() {

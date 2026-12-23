@@ -6,9 +6,9 @@ import FindMyRingKit
 /// once; nothing is written to disk. A stale or rejected session gets one
 /// fresh sign-in and a retry.
 actor FindMyService {
-    /// How long a signed-in client is reused. Apple's web session lasts longer;
-    /// this only bounds how stale a reused one can be.
-    private static let reuseFor: TimeInterval = 10 * 60
+    /// How long a signed-in client is reused after its last good answer. One
+    /// missed check while Beckon is closed must not cost a new sign-in.
+    private static let reuseFor: TimeInterval = 12 * 60
 
     private var client: FindMyRing?
     private var clientAppleID = ""

@@ -27,7 +27,9 @@ public struct AvailabilitySnapshot: Codable, Equatable, Sendable {
     public var devices: [String: DeviceAvailability]
     public var checkedAt: Date
     public var valid: Bool
-    public static let maximumAge: TimeInterval = 15
+    /// Room for one missed check while Beckon is closed, plus what the widget
+    /// may lag behind. In the open window an error shows at once anyway.
+    public static let maximumAge: TimeInterval = 12 * 60
 
     public init(devices: [String: DeviceAvailability] = [:], checkedAt: Date = .distantPast, valid: Bool = false) {
         self.devices = devices; self.checkedAt = checkedAt; self.valid = valid
@@ -58,18 +60,8 @@ public struct StatusReply: Sendable {
     }
 }
 
-/// Polling targets one second without overlapping requests; errors reduce traffic.
-public struct AvailabilityPollPolicy: Sendable {
-    public private(set) var failures = 0
-    public init() {}
-    public mutating func completed(ok: Bool) -> TimeInterval {
-        failures = ok ? 0 : min(failures + 1, 6)
-        return ok ? 1 : min(300, 15 * pow(2, Double(failures - 1)))
-    }
-}
-
-/// The wait between polls. Errors stretch it to five minutes, so a new sign-in
-/// or a good answer ends it early instead of leaving "Needs refresh" on screen.
+/// The wait between checks, which can last five minutes. Opening Beckon or a
+/// new sign-in ends it early.
 @MainActor
 public final class AvailabilityPollPause {
     private var sleep: Task<Void, Never>?
@@ -114,11 +106,12 @@ public enum SoundResponse {
 /// Status changes update immediately; unchanged data still needs a heartbeat
 /// so a widget's previously rendered reading doesn't expire while polling works.
 public struct AvailabilityWidgetReloadPolicy: Sendable {
+    public static let heartbeat: TimeInterval = 60
     private var lastReload = Date.distantPast
     public init() {}
     public mutating func shouldReload(previous: AvailabilitySnapshot, current: AvailabilitySnapshot, now: Date) -> Bool {
         guard previous.devices != current.devices || previous.valid != current.valid
-                || now.timeIntervalSince(lastReload) >= 10 else { return false }
+                || now.timeIntervalSince(lastReload) >= Self.heartbeat else { return false }
         lastReload = now
         return true
     }

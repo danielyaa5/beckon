@@ -18,7 +18,7 @@ func statusTimeline<E: TimelineEntry>(_ entry: E, status: SharedStore.WidgetRing
                                       cleared: (Date) -> E) -> Timeline<E> {
     var dates = expiry > .now ? [expiry] : []
     if let status { dates.append(status.expires) }
-    return Timeline(entries: [entry] + dates.sorted().map(cleared), policy: .after(.now.addingTimeInterval(60)))
+    return Timeline(entries: [entry] + dates.sorted().map(cleared), policy: .after(.now.addingTimeInterval(AvailabilitySchedule.closed)))
 }
 
 // MARK: Favorites ("Ring")

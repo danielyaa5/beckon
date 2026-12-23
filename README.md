@@ -44,22 +44,32 @@ its own copy of Beckon's icon for the widget gallery.
 
 List view is the default, and Beckon remembers your layout choice.
 
-Beckon checks Apple's reported device availability in the background while the
-menu-bar app is running, targeting one request per second without overlapping requests. It
-reuses its signed-in session and backs off after errors. This is Apple's reported
-status, not a direct test of the device. No location or battery data is saved.
+Beckon asks Apple for each device's status while the menu-bar app is running (0.7.7):
+
+- **While you can see Beckon** (window, menu or ring palette): right away when it
+  opens, then every 5 seconds. A window that is fully covered, minimized or on
+  another Space doesn't count.
+- **While you can't:** every 5 minutes.
+- **Before every ring,** and right after signing in, **Reload list**, **Refresh
+  status**, waking from sleep or getting the network back.
+
+When Beckon opens, a status can be a moment out of date until the first answer.
+After errors it waits longer, never less than the times above. It reuses its
+signed-in session. This is Apple's reported status, not a direct test of the
+device. No location or battery data is saved.
 
 Ring is enabled for a device recently reported online. Offline devices are
-muted and their immediate Ring action is disabled. Unknown status, failed checks,
-and readings older than 15 seconds show **Needs refresh**. Use **Refresh status**
-in the app or the refresh arrow in either widget. Widget updates are scheduled
-by macOS; one-second polling does not guarantee one-second widget redraws.
+muted and their immediate Ring action is disabled. Unknown status, failed checks
+and readings older than 12 minutes show **Needs refresh**. While Beckon is out of
+sight, one failed check keeps the last reading and a second one doesn't. Use
+**Refresh status** in the app or the refresh arrow in either widget. The widget
+can lag by a few minutes, and macOS decides when it redraws.
 Every Ring action checks availability again before sending. If the app is closed,
 the widget can still refresh and send requests independently.
 
 A device that joins your Apple Account shows up by itself (0.7.5): the same status
-check finds it, and Beckon adds it after the devices you have if it can play a
-sound. Favorites, hidden devices and their order stay as they are. Beckon never
+check finds it, within about 5 minutes while Beckon is out of sight, and Beckon adds
+it after the devices you have if it can play a sound. Favorites, hidden devices and their order stay as they are. Beckon never
 removes or renames devices by itself; **Reload list** does that.
 
 **Request sent** means the request completed without a detected rejection, not
@@ -75,6 +85,7 @@ under a different Apple Account. A Mac's Find My belongs to one account, so macO
 wants that account's password before another one can use it. The warning goes away by
 itself once Apple lists the Mac. **Don't warn again** turns it off on that Mac only;
 Settings › Device list turns it back on. Being signed out marks the icon too.
+While Beckon is out of sight, all of this can take about 5 minutes to show or clear.
 
 To tell, Beckon reads the Mac's Find My switch, model and name, and compares them with
 Apple's reply on the Mac itself. When it can't tell, it says nothing.

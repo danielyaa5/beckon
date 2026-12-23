@@ -32,17 +32,6 @@ final class AvailabilityTests: XCTestCase {
         XCTAssertEqual(failed.state(for: "phone", at: now).title, "Needs refresh")
     }
 
-    func testErrorBackoffAndRecovery() {
-        var policy = AvailabilityPollPolicy()
-        XCTAssertEqual(policy.completed(ok: true), 1)
-        XCTAssertEqual(policy.completed(ok: false), 15)
-        XCTAssertEqual(policy.completed(ok: false), 30)
-        for _ in 0..<10 { XCTAssertLessThanOrEqual(policy.completed(ok: false), 300) }
-        XCTAssertEqual(policy.completed(ok: false), 300)
-        XCTAssertEqual(policy.completed(ok: true), 1)
-        XCTAssertEqual(policy.completed(ok: false), 15)
-    }
-
     /// Signing in after the app sat signed out must not wait out the backoff.
     @MainActor
     func testWakeEndsALongPollWait() async {
@@ -93,13 +82,13 @@ final class AvailabilityTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1000)
         var policy = AvailabilityWidgetReloadPolicy()
         var previous = AvailabilitySnapshot()
-        for second in 0...10 {
+        for second in stride(from: 0, through: 60, by: 5) {
             let now = start.addingTimeInterval(Double(second))
             let fresh = AvailabilitySnapshot(devices: ["phone": .online], checkedAt: now, valid: true)
-            XCTAssertEqual(policy.shouldReload(previous: previous, current: fresh, now: now), second == 0 || second == 10)
+            XCTAssertEqual(policy.shouldReload(previous: previous, current: fresh, now: now), second == 0 || second == 60)
             previous = fresh
         }
-        let offline = AvailabilitySnapshot(devices: ["phone": .offline], checkedAt: start.addingTimeInterval(11), valid: true)
+        let offline = AvailabilitySnapshot(devices: ["phone": .offline], checkedAt: start.addingTimeInterval(61), valid: true)
         XCTAssertTrue(policy.shouldReload(previous: previous, current: offline, now: offline.checkedAt))
     }
 
@@ -108,7 +97,7 @@ final class AvailabilityTests: XCTestCase {
                                             checkedAt: Date(timeIntervalSince1970: 1000), valid: true)
         let roundTrip = try JSONDecoder().decode(AvailabilitySnapshot.self, from: JSONEncoder().encode(original))
         XCTAssertEqual(roundTrip, original)
-        XCTAssertEqual(roundTrip.state(for: "phone", at: Date(timeIntervalSince1970: 1100)), .unknown)
+        XCTAssertEqual(roundTrip.state(for: "phone", at: original.expires), .unknown)
     }
 
     func testUnchangedDisplayStateSkipsRedundantViewInvalidation() {

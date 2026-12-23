@@ -26,17 +26,21 @@ widget click. Preserve the user's existing widgets and remove test widgets after
 
 The simulator's **This Mac** menu (or `qa-this-mac.txt` in the QA shared
 container: `listed`, `off`, `other`, `unknown`, `failed`, `signed-out`) covers the
-warning that this Mac can't be rung. It needs five matching replies, so allow a few
-seconds. Check the window, the popover and the menu bar dot, that `listed` clears
+warning that this Mac can't be rung. It needs five matching replies, 5 seconds apart,
+so allow about 25 seconds with the window open. Check the window, the popover and the menu bar dot, that `listed` clears
 them, that `failed` changes nothing, and that **Don't warn again** survives a
 relaunch. The window must keep its size: a warning that is too tall pushes the page
 out of view.
 
 The **New device** menu (`qa-new-device.txt`: `none`, `ringable`, `silent`,
 `hidden`, `cut-short`) covers devices that join the account. `ringable` must appear
-within a second, last in the list, with the stars unchanged. `silent` must not
+within 5 seconds while the window is open, last in the list, with the stars unchanged. `silent` must not
 appear. `hidden` must appear only under Hidden. `cut-short` leaves out a saved
 device, so the new one takes five replies and the saved one stays.
+
+For the schedule, count the requests: one as the window or menu opens, then one every
+5 seconds, and none for 5 minutes once neither can be seen. A fully covered window
+and a closed menu must count as closed; the menu's views stay alive.
 
 Also inspect the small/medium widget sizes and dimmed desktop appearance. Use a
 future timeline entry to expire availability; don't rewrite a reading's timestamp

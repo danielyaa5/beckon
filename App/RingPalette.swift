@@ -135,6 +135,7 @@ struct PaletteView: View {
             .frame(height: 36)
         }
         .frame(width: 600)
+        .background(OpenTracker())
         .background(alignment: .topLeading) {
             // Shortcuts for the selected row; invisible but live.
             Group {

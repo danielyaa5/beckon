@@ -1,5 +1,6 @@
 import AppKit
 import FindMyRingKit
+import Network
 import WidgetKit
 import os
 
@@ -22,6 +23,16 @@ final class AppModel: ObservableObject {
     private(set) var availability = AvailabilitySnapshot()
     private var monitorTask: Task<Void, Never>?
     private var pollPause: AvailabilityPollPause?
+    private var schedule = AvailabilitySchedule()
+    /// Beckon's window, menu and palette while they can be seen.
+    private var openViews: Set<ObjectIdentifier> = []
+    private var isOpen: Bool { !openViews.isEmpty }
+    /// Until a check finishes after opening, the last known statuses show.
+    private var checkedSinceOpening = false
+    private var lastCheckOK = false
+    private var wakeObserver: NSObjectProtocol?
+    private let network = NWPathMonitor()
+    private var hasNetwork = true
     /// No password is saved, so nothing can be checked or rung.
     @Published private(set) var signedOut = false
     /// Why this Mac can't be rung, even when its warning is dismissed.
@@ -124,12 +135,12 @@ final class AppModel: ObservableObject {
     }
 
     func availabilityState(_ t: RingTarget) -> DeviceAvailability {
-        availability.state(for: t.id)
+        checkedSinceOpening ? availability.state(for: t.id) : availability.devices[t.id] ?? .unknown
     }
 
     /// Updates the latest availability snapshot while only publishing a SwiftUI
     /// change when `valid` or a device's state actually changed. Re-publishing
-    /// every one-second `checkedAt` bump while hidden windows (`MenuBarExtra`,
+    /// every `checkedAt` bump while hidden windows (`MenuBarExtra`,
     /// closed `MainWindow`) are offscreen leaks Swift `ObservationTracking`
     /// registrations over multi-day runs.
     private func setAvailability(_ next: AvailabilitySnapshot) {
@@ -156,54 +167,101 @@ final class AppModel: ObservableObject {
         }
         let pause = AvailabilityPollPause()
         pollPause = pause
+        schedule = AvailabilitySchedule()
         monitorTask = Task { [weak self] in
-            var policy = AvailabilityPollPolicy()
             while !Task.isCancelled {
                 guard let self else { return }
-                let started = Date()
-                let ok = await self.checkAvailability()
-                let delay = policy.completed(ok: ok)
-                if await pause.wait(max(0.1, delay - Date().timeIntervalSince(started))) {
-                    policy = AvailabilityPollPolicy()
-                }
+                let wait = self.schedule.wait(open: self.isOpen, at: .now)
+                // A wake only means: look at the schedule again.
+                if wait > 0 { _ = await pause.wait(wait) } else { _ = await self.checkAvailability() }
             }
         }
+        watchForWaking()
     }
 
     /// Checks again right away after Apple accepted a sign-in or a request.
-    /// The monitor may be minutes into the wait that earlier failures, or
-    /// having been signed out, built up.
+    /// The monitor may be minutes into its wait.
     private func resumeMonitoring() {
-        if monitorTask == nil { startMonitoring() } else { pollPause?.wake() }
+        guard monitorTask != nil else { startMonitoring(); return }
+        schedule.askNow(at: .now)
+        pollPause?.wake()
+    }
+
+    /// Called as each of Beckon's views comes into sight or leaves it.
+    func setOpen(_ open: Bool, for view: ObjectIdentifier) {
+        guard open ? openViews.insert(view).inserted : openViews.remove(view) != nil else { return }
+        if !isOpen { checkedSinceOpening = false }
+        if open { schedule.nudge(at: .now) }
+        pollPause?.wake()
+    }
+
+    /// The next check can be minutes away, so waking from sleep starts one. The
+    /// network is often not back by then, so its return does too.
+    private func watchForWaking() {
+        guard wakeObserver == nil else { return }
+        let check: @MainActor () -> Void = { [weak self] in
+            self?.schedule.nudge(at: .now)
+            self?.pollPause?.wake()
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated(check) }
+        network.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            MainActor.assumeIsolated {
+                guard let self, up != self.hasNetwork else { return }
+                self.hasNetwork = up
+                if up { check() }
+            }
+        }
+        network.start(queue: .main)
     }
 
     /// A check someone asked for: Refresh status, or just before a ring.
     @discardableResult
     func refreshAvailability() async -> Bool {
-        let ok = await checkAvailability()
-        if ok { resumeMonitoring() }
+        let ok = await checkAvailability(asked: true)
+        if ok, monitorTask == nil { startMonitoring() }
         return ok
     }
 
-    private func checkAvailability() async -> Bool {
+    /// `asked`: someone waits for the answer, so an error must show.
+    private func checkAvailability(asked: Bool = false) async -> Bool {
         if statusChecking {
             while statusChecking && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            return !Task.isCancelled && availability.valid && availability.expires > .now
+            // What that check found, not an older reading that still counts.
+            return !Task.isCancelled && lastCheckOK
         }
         guard SharedStore.demo == nil else { return false }
+        statusChecking = true
+        defer { statusChecking = false }
+        let started = Date()
+        let ok = await readAvailability(asked: asked)
+        lastCheckOK = ok ?? false
+        // Signed out or another account meanwhile: says nothing about Apple.
+        guard ok != nil else { return false }
+        schedule.checked(ok: lastCheckOK, unsettled: thisMacWatch.isUnsettled || newDeviceWatch.isUnsettled,
+                         at: lastCheckOK ? started : .now)
+        if isOpen, !checkedSinceOpening {
+            objectWillChange.send()
+            checkedSinceOpening = true
+        }
+        pollPause?.wake()
+        return lastCheckOK
+    }
+
+    /// nil when the account changed before Apple answered.
+    private func readAvailability(asked: Bool) async -> Bool? {
         guard hasCredentials else { updateSignedOut(); return false }
         if signedOut { updateSignedOut() }
-        statusChecking = true
         let account = appleID
-        defer { statusChecking = false }
         do {
             guard let password = SharedStore.password(appleID: account) else { return false }
             let saved = Set(config.devices.map(\.id))
             let reply = try await service.status(appleID: account, password: password, known: saved)
             let fresh = reply.snapshot
-            guard !Task.isCancelled, account == appleID else { return false }
+            guard !Task.isCancelled, account == appleID else { return nil }
             updateThisMac(reply)
             let changed = widgetReloadPolicy.shouldReload(previous: availability, current: fresh, now: .now)
             setAvailability(fresh)
@@ -216,14 +274,14 @@ final class AppModel: ObservableObject {
             if saved == Set(config.devices.map(\.id)) { addNewDevices(reply, saved: saved) }
             return true
         } catch {
-            guard account == appleID else { return false }
+            guard account == appleID else { return nil }
+            let rejection = (error as? RingError).flatMap { [.badCredentials, .accountLocked].contains($0.kind) ? $0 : nil }
+            if rejection == nil, !asked, schedule.keepsReadingIfCheckFails(open: isOpen) { return false }
             let wasValid = availability.valid
             setAvailability(AvailabilitySnapshot(checkedAt: .now))
             SharedStore.saveAvailability(availability)
             if wasValid { WidgetCenter.shared.reloadAllTimelines() }
-            if let e = error as? RingError, e.kind == .badCredentials || e.kind == .accountLocked {
-                rejectSavedPassword(e)
-            }
+            if let rejection { rejectSavedPassword(rejection) }
             return false
         }
     }

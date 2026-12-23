@@ -46,6 +46,7 @@ struct MenuPopover: View {
         .padding(10)
         .frame(width: 360)
         .background(MenuWindowAnchor(view: windowAnchor))
+        .background(OpenTracker())
         .onAppear {
             model.willAppear()
             searchFocused = true

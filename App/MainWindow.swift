@@ -23,6 +23,7 @@ struct MainWindow: View {
         }
         .tint(Color.ringFill)
         .onAppear { model.willAppear() }
+        .background(OpenTracker())
     }
 
     @ViewBuilder private var detail: some View {

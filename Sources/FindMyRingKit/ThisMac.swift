@@ -75,6 +75,8 @@ public struct ThisMacWatch: Sendable {
 
     public private(set) var problem: ThisMacProblem?
     private var misses = 0
+    /// Whether more replies are needed to tell.
+    public var isUnsettled: Bool { (1..<Self.confirmations).contains(misses) }
     private var missedIn: Set<String> = []
 
     public init() {}

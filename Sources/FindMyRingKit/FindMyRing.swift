@@ -61,6 +61,7 @@ public actor FindMyRing {
     private var queryParams: [URLQueryItem] = []
     private var loggedStatusCodes: Set<String> = []
     private var loggedListing: ThisMacListing?
+    private var loggedTiming = false
     private static let log = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "availability")
     private static let signInLog = Logger(subsystem: "com.danielyakobian.findmy-ring", category: "sign-in")
     /// Apple's code when it won't start a sign-in, before any password is sent.
@@ -163,6 +164,7 @@ public actor FindMyRing {
         guard let content = json["content"] as? [[String: Any]], !content.isEmpty else {
             throw RingError(.server, "Needs refresh. Apple didn't return device status.")
         }
+        logTiming(json["serverContext"] as? [String: Any])
         logNewStatusCodes(content.map { $0["deviceStatus"] as? String ?? "none" })
         let devices = content.map { Self.device($0, batteryAndLocation: false) }.filter { !$0.id.isEmpty }
         let states = Dictionary(devices.map { ($0.id, $0.availability) }, uniquingKeysWith: { $1 })
@@ -170,6 +172,16 @@ public actor FindMyRing {
         let listing = ThisMacListing(devices: content, model: macModel, name: macName, known: known)
         logListing(listing, content)
         return StatusReply(snapshot: AvailabilitySnapshot(devices: states, checkedAt: .now, valid: true), thisMac: listing, devices: devices)
+    }
+
+    /// How long Apple says it keeps a session, and how often its own page
+    /// checks. Once per sign-in.
+    private func logTiming(_ context: [String: Any]?) {
+        guard !loggedTiming, let context else { return }
+        loggedTiming = true
+        let numbers = ["sessionLifespan", "minCallbackIntervalInMS", "callbackIntervalInMS", "maxCallbackIntervalInMS"]
+            .map { "\($0) \((context[$0] as? NSNumber)?.stringValue ?? "none")" }.joined(separator: ", ")
+        Self.log.notice("Apple's timing in ms: \(numbers, privacy: .public)")
     }
 
     /// The answer and counts only, and only when the answer changes.
